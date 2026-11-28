@@ -2394,6 +2394,11 @@ body.values-hidden .account-balance,
 body.values-hidden .global-card-amount,
 body.values-hidden .global-total-amount span:not(.currency),
 body.values-hidden .gd-amt,
+body.values-hidden .goal-amounts strong,
+body.values-hidden .gb-val,
+body.values-hidden #inv-period-start-val,
+body.values-hidden #inv-period-end-val,
+body.values-hidden #inv-period-diff,
 body.values-hidden .gd-sub,
 body.values-hidden .invest-stat-value,
 body.values-hidden .total-stat-value,
@@ -2416,6 +2421,11 @@ body:not(.values-hidden) .account-balance,
 body:not(.values-hidden) .global-card-amount,
 body:not(.values-hidden) .global-total-amount span:not(.currency),
 body:not(.values-hidden) .gd-amt,
+body:not(.values-hidden) .goal-amounts strong,
+body:not(.values-hidden) .gb-val,
+body:not(.values-hidden) #inv-period-start-val,
+body:not(.values-hidden) #inv-period-end-val,
+body:not(.values-hidden) #inv-period-diff,
 body:not(.values-hidden) .gd-sub,
 body:not(.values-hidden) .invest-stat-value,
 body:not(.values-hidden) .total-stat-value,
@@ -7683,14 +7693,14 @@ function renderGlobalChartTapSummary(idx, months, series) {
           <span style="width:8px;height:8px;border-radius:2px;background:${r.color};display:inline-block;flex-shrink:0;"></span>
           <span style="color:var(--muted);">${r.label}</span>
         </span>
-        <span style="font-weight:600;">€${fmt(r.val)}</span>
+        <span class="gb-val" style="font-weight:600;">€${fmt(r.val)}</span>
       </div>`).join('');
 
   sumEl.style.display = 'block';
   sumEl.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
       <span style="font-weight:700;font-size:13px;">${month.title}</span>
-      <span style="font-weight:700;font-size:14px;color:var(--global);">€${fmt(total)}</span>
+      <span class="gb-val" style="font-weight:700;font-size:14px;color:var(--global);">€${fmt(total)}</span>
     </div>
     ${rows}`;
 }
@@ -8192,6 +8202,18 @@ function subNextDateAfter(dateStr, cycle) {
   return d.toISOString().split('T')[0];
 }
 
+// Next charge date once a payment has been registered (payments already pushed).
+// Weekly/biweekly expenses are interval-based: the next date counts from the most recent payment
+// actually made (a backfilled older payment therefore changes nothing). Every other cycle, and
+// subscriptions, keep their calendar day and advance from the scheduled date as before.
+function subNextDateAfterPayment(sub) {
+  if (sub.kind === 'expense' && (sub.cycle === 'weekly' || sub.cycle === 'biweekly')) {
+    const last = (sub.payments || []).reduce((l, p) => (p.date && (!l || p.date > l)) ? p.date : l, null);
+    if (last) return subNextDateAfter(last, sub.cycle);
+  }
+  return subNextDateAfter(sub.nextDate, sub.cycle);
+}
+
 function isSubOverdue(sub) {
   if (!sub.active) return false;
   return sub.nextDate <= new Date().toISOString().split('T')[0];
@@ -8361,6 +8383,30 @@ function subDisplayAmount(sub) {
   return payments.reduce((latest, p) => (!latest || p.date > latest.date) ? p : latest, null).amount;
 }
 
+// Estimated monthly cost. Variable expenses use what was really spent over the last 3 months
+// (so paying more or less often than the configured cycle moves the estimate up or down).
+// Until there are 2+ payments and at least a month of history, the configured cycle is used.
+function subMonthlyEstimate(sub) {
+  const theoretical = subMonthlyEquiv(subAverageAmount(sub), sub.cycle);
+  if ((sub.kind || 'subscription') !== 'expense' || sub.amountMode !== 'variable') return theoretical;
+  const pays = (sub.payments || []).filter(p => p.date);
+  if (pays.length < 2) return theoretical;
+
+  const todayStr = new Date().toISOString().split('T')[0];
+  const first    = pays.reduce((m, p) => p.date < m ? p.date : m, pays[0].date);
+  const roll     = new Date(todayStr + 'T12:00:00');
+  roll.setMonth(roll.getMonth() - 3);
+  const rollStr  = roll.toISOString().split('T')[0];
+  // Long history: the last 3 months. Short history: since the first payment, which only marks the start
+  const start    = first < rollStr ? rollStr : first;
+  const days     = (new Date(todayStr + 'T12:00:00') - new Date(start + 'T12:00:00')) / 86400000;
+  if (days < 30) return theoretical;
+
+  const inWindow = pays.filter(p => p.date > start && p.date <= todayStr);
+  if (!inWindow.length) return theoretical;
+  return inWindow.reduce((s, p) => s + p.amount, 0) / (days / 30.4375);
+}
+
 function subAverageAmount(sub) {
   if ((sub.kind || 'subscription') !== 'expense' || sub.amountMode !== 'variable') return sub.amount;
   const payments = sub.payments || [];
@@ -8392,7 +8438,7 @@ function renderSubGroup(person, other, list, prefix, emptyMsg) {
   const totalBar = document.getElementById(person + '-' + barPrefix + '-total-bar');
   const totalEl  = document.getElementById(person + '-' + barPrefix + '-monthly');
   if (list.length > 0 && totalBar && totalEl) {
-    const monthly = list.reduce((s, sub) => s + subMonthlyEquiv(subAverageAmount(sub), sub.cycle), 0);
+    const monthly = list.reduce((s, sub) => s + subMonthlyEstimate(sub), 0);
     const hasVariable = list.some(s => s.amountMode === 'variable');
     totalEl.textContent = '€' + fmt(monthly) + '/mes' + (hasVariable ? ' aprox.' : '');
     totalBar.style.display = 'flex';
@@ -8587,7 +8633,7 @@ function chargeSub(person, subId) {
     accountId: sub.accountId,
     date: today
   });
-  sub.nextDate = subNextDateAfter(sub.nextDate, sub.cycle);
+  sub.nextDate = subNextDateAfterPayment(sub);
 
   saveState();
   renderAll();
@@ -8649,7 +8695,7 @@ function confirmRegisterExpense() {
   if (!sub.payments) sub.payments = [];
   sub.payments.push({ id: paymentId, amount, accountId, date, note });
   sub.accountId = accountId; // the detail screen's "Cuenta de cargo" follows the last account used
-  sub.nextDate = subNextDateAfter(sub.nextDate, sub.cycle);
+  sub.nextDate = subNextDateAfterPayment(sub);
 
   saveState();
   closeModal('modalRegisterExpense');
@@ -14474,9 +14520,8 @@ function exportExcel() {
   const miInc = curTx.filter(t => t.person === 'miri'  && t.type === 'income').reduce((s, t) => s + t.amount, 0);
   const miExp = curTx.filter(t => t.person === 'miri'  && t.type === 'expense').reduce((s, t) => s + t.amount, 0);
 
-  const CYCLE_MONTHLY_EXP = { monthly: 1, bimonthly: 0.5, quarterly: 1/3, biannual: 1/6, annual: 1/12 };
-  const mSubMonth  = (state.subscriptions['mario'] || []).reduce((s, sub) => s + sub.amount * (CYCLE_MONTHLY_EXP[sub.cycle] || 1), 0);
-  const miSubMonth = (state.subscriptions['miri']  || []).reduce((s, sub) => s + sub.amount * (CYCLE_MONTHLY_EXP[sub.cycle] || 1), 0);
+  const mSubMonth  = (state.subscriptions['mario'] || []).reduce((s, sub) => s + subMonthlyEstimate(sub), 0);
+  const miSubMonth = (state.subscriptions['miri']  || []).reduce((s, sub) => s + subMonthlyEstimate(sub), 0);
 
   const T  = (v, font, fill, z, al, b) => makeCell(v, font, fill, z, al, b);
   const RES = (label, mario, miri, total, note) => [
@@ -14868,13 +14913,13 @@ function exportExcel() {
   // ══════════════════════════════════════════════════════════
   // 8. SUSCRIPCIONES
   // ══════════════════════════════════════════════════════════
-  const CYCLE_LABEL_EXP = { monthly: 'Mensual', bimonthly: 'Bimensual', quarterly: 'Trimestral', biannual: 'Semestral', annual: 'Anual' };
+  const CYCLE_LABEL_EXP = { weekly: 'Semanal', biweekly: 'Quincenal', monthly: 'Mensual', bimonthly: 'Bimensual', quarterly: 'Trimestral', biannual: 'Semestral', annual: 'Anual' };
   const subAll = [];
   ['mario', 'miri'].forEach(p => {
     const label = p === 'mario' ? m : mi;
     const dFill = p === 'mario' ? { patternType:'solid', fgColor:{rgb:'1A2535'} } : { patternType:'solid', fgColor:{rgb:'2A1A25'} };
     (state.subscriptions[p] || []).forEach(sub => {
-      const monthly   = sub.amount * (CYCLE_MONTHLY_EXP[sub.cycle] || 1);
+      const monthly   = subMonthlyEstimate(sub);
       const annual    = monthly * 12;
       const acc       = findAccountById(sub.accountId);
       subAll.push([
