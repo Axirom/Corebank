@@ -988,6 +988,16 @@ body.theme-jade::before {
 
 .global-total-amount .currency { font-size: 26px; margin-right: 4px; opacity: 0.7; }
 
+/* Distribution strip inside the global total card */
+.gd-bar { display:flex; height:8px; border-radius:6px; overflow:hidden; margin:18px 4px 14px; background:rgba(128,130,170,0.18); }
+.gd-bar span { display:block; height:100%; min-width:0; transition:flex-grow 0.4s; }
+.gd-cols { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:4px; text-align:center; }
+.gd-label { font-size:10px; color:var(--muted); white-space:nowrap; margin-bottom:3px; }
+.gd-dot { display:inline-block; width:6px; height:6px; border-radius:50%; margin-right:4px; vertical-align:1px; }
+.gd-amt { font-size:14px; font-weight:600; white-space:nowrap; }
+.gd-sub { font-size:10px; color:var(--muted); margin-top:1px; white-space:nowrap; min-height:12px; }
+.gd-note { font-size:9px; color:var(--muted2); margin-top:10px; }
+
 /* ===================== INVEST PAGE ===================== */
 .invest-summary {
   display: grid;
@@ -2383,6 +2393,8 @@ body.values-hidden .total-amount span:not(.currency),
 body.values-hidden .account-balance,
 body.values-hidden .global-card-amount,
 body.values-hidden .global-total-amount span:not(.currency),
+body.values-hidden .gd-amt,
+body.values-hidden .gd-sub,
 body.values-hidden .invest-stat-value,
 body.values-hidden .total-stat-value,
 body.values-hidden .tx-row-amount,
@@ -2403,6 +2415,8 @@ body:not(.values-hidden) .total-amount span:not(.currency),
 body:not(.values-hidden) .account-balance,
 body:not(.values-hidden) .global-card-amount,
 body:not(.values-hidden) .global-total-amount span:not(.currency),
+body:not(.values-hidden) .gd-amt,
+body:not(.values-hidden) .gd-sub,
 body:not(.values-hidden) .invest-stat-value,
 body:not(.values-hidden) .total-stat-value,
 body:not(.values-hidden) .tx-row-amount,
@@ -3031,6 +3045,22 @@ body:not(.values-hidden) .account-rate-inline {
       <div class="global-total-card">
         <div class="global-total-label">Patrimonio total</div>
         <div class="global-total-amount"><span class="currency">€</span><span id="global-total">0,00</span></div>
+        <div class="gd-bar" id="gd-bar">
+          <span id="gd-bar-liq" style="background:var(--global);flex:0 0 0"></span>
+          <span id="gd-bar-dep" style="background:var(--saving);flex:0 0 0"></span>
+          <span id="gd-bar-inv" style="background:var(--invest);flex:0 0 0"></span>
+        </div>
+        <div class="gd-cols">
+          <div><div class="gd-label"><i class="gd-dot" style="background:var(--global)"></i>Liquidez</div>
+               <div class="gd-amt" style="color:var(--global)" id="gd-liq">€0</div><div class="gd-sub gd-pct" id="gd-liq-pct"></div></div>
+          <div><div class="gd-label"><i class="gd-dot" style="background:var(--saving)"></i>Depósitos</div>
+               <div class="gd-amt" style="color:var(--saving)" id="gd-dep">€0</div><div class="gd-sub gd-pct" id="gd-dep-pct"></div></div>
+          <div><div class="gd-label"><i class="gd-dot" style="background:var(--invest)"></i>Inversión</div>
+               <div class="gd-amt" style="color:var(--invest)" id="gd-inv">€0</div><div class="gd-sub gd-pct" id="gd-inv-pct"></div></div>
+          <div><div class="gd-label"><i class="gd-dot" style="background:var(--expense)"></i>Deudas</div>
+               <div class="gd-amt" style="color:var(--expense)" id="gd-debt">€0</div><div class="gd-sub" id="gd-debt-int"></div></div>
+        </div>
+        <div class="gd-note" id="gd-debt-note" style="display:none;">Deudas: capital pendiente (entre paréntesis, con intereses pendientes)</div>
       </div>
 
       <!-- Global savings goal -->
@@ -4534,6 +4564,10 @@ body:not(.values-hidden) .account-rate-inline {
     <div class="confirm-icon">🗑</div>
     <div class="confirm-title" id="confirmTitle">¿Eliminar cuenta?</div>
     <div class="confirm-msg" id="confirmMsg"></div>
+    <div id="confirmInputWrap" style="display:none;margin:-10px 0 20px;">
+      <input id="confirmInput" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Escribe aquí para confirmar"
+        style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid rgba(255,255,255,0.15);background:rgba(255,255,255,0.05);color:var(--text);font-family:inherit;font-size:16px;text-align:center;outline:none;">
+    </div>
     <div class="confirm-btns">
       <button class="confirm-btn-cancel" onclick="closeConfirm()">Cancelar</button>
       <button class="confirm-btn-delete" id="confirmActionBtn">Eliminar</button>
@@ -7163,6 +7197,16 @@ function renderAccounts(person) {
   grid.innerHTML = html;
 }
 
+// Compact euro amount for the distribution strip (e.g. €7650, €12,3k, €123k)
+function fmtEurCompact(v) {
+  const a = Math.abs(v);
+  let t;
+  if (a >= 100000)     t = Math.round(a / 1000).toLocaleString('es-ES') + 'k';
+  else if (a >= 10000) t = (a / 1000).toLocaleString('es-ES', { minimumFractionDigits: 0, maximumFractionDigits: 1 }) + 'k';
+  else                 t = Math.round(a).toLocaleString('es-ES');
+  return (v < 0 ? '-€' : '€') + t;
+}
+
 function renderGlobal() {
   const marioTotal      = getPersonTotal('mario');
   const miriTotal       = getPersonTotal('miri');
@@ -7185,6 +7229,35 @@ function renderGlobal() {
   document.getElementById('global-invest-cost').textContent    = '€' + fmt(getInvestTotalCost());
   countUpShort(document.getElementById('global-deposits'), depositTotal);
   document.getElementById('global-deposits-count').textContent = activeDeposits.length;
+
+  // ---- Distribution strip: liquidity / deposits / investment (add up to the total) + debts (separate) ----
+  const liquidity = marioTotal + miriTotal + commonTotal;
+  const parts = [
+    { id: 'liq', v: liquidity },
+    { id: 'dep', v: depositTotal },
+    { id: 'inv', v: invCurrentTotal }
+  ];
+  const positiveSum = parts.reduce((s, p) => s + Math.max(0, p.v), 0);
+  parts.forEach(p => {
+    document.getElementById('gd-' + p.id).textContent = fmtEurCompact(p.v);
+    document.getElementById('gd-bar-' + p.id).style.flex = (positiveSum > 0 ? Math.max(0, p.v) : 0) + ' 1 0';
+    document.getElementById('gd-' + p.id + '-pct').textContent =
+      grandTotal > 0 ? Math.round(p.v / grandTotal * 100) + ' %' : '';
+  });
+
+  // Debts: pending capital, and in brackets pending capital + pending interest
+  let debtCapital = 0, debtInterest = 0;
+  ['mario', 'miri'].forEach(p => ((state.debts && state.debts[p]) || []).forEach(d => {
+    const capPaid = d.capitalPaid != null ? d.capitalPaid : (d.paid || 0);
+    const capRem  = Math.max(0, (d.total || 0) - capPaid);
+    if (capRem <= 0) return;                                   // finished debt
+    debtCapital  += capRem;
+    debtInterest += Math.max(0, (d.totalInterest || 0) - (d.interestPaid || 0));
+  }));
+  document.getElementById('gd-debt').textContent = fmtEurCompact(debtCapital);
+  document.getElementById('gd-debt-int').textContent =
+    debtCapital > 0 && debtInterest > 0 ? '(' + fmtEurCompact(debtCapital + debtInterest) + ')' : '';
+  document.getElementById('gd-debt-note').style.display = debtInterest > 0 ? 'block' : 'none';
 
   // Year label on chart
   const el = document.getElementById('global-chart-year-label');
@@ -7985,11 +8058,30 @@ function saveAccountTransfer() {
 // ===================== CUSTOM CONFIRM =====================
 let confirmCallback = null;
 
-function showConfirm(title, msg, onConfirm) {
+// requireText (optional): the user must type exactly this text (case-insensitive) to enable the confirm button
+function showConfirm(title, msg, onConfirm, requireText) {
   document.getElementById('confirmTitle').textContent = title;
   document.getElementById('confirmMsg').textContent = msg;
   confirmCallback = onConfirm;
-  document.getElementById('confirmActionBtn').onclick = () => {
+
+  const btn   = document.getElementById('confirmActionBtn');
+  const wrap  = document.getElementById('confirmInputWrap');
+  const input = document.getElementById('confirmInput');
+  const needs = typeof requireText === 'string' && requireText.trim().length > 0;
+  const norm  = v => String(v).trim().toLocaleLowerCase('es');
+  const sync  = () => {
+    const ok = !needs || norm(input.value) === norm(requireText);
+    btn.disabled = !ok;
+    btn.style.opacity = ok ? '' : '0.4';
+  };
+  wrap.style.display = needs ? 'block' : 'none';
+  input.value = '';
+  input.placeholder = needs ? `Escribe «${requireText}»` : '';
+  input.oninput = sync;
+  sync();
+
+  btn.onclick = () => {
+    if (btn.disabled) return;
     const cb = confirmCallback;
     closeConfirm();
     if (cb) cb();
@@ -8000,6 +8092,10 @@ function showConfirm(title, msg, onConfirm) {
 function closeConfirm() {
   document.getElementById('confirmOverlay').classList.remove('open');
   confirmCallback = null;
+  const btn = document.getElementById('confirmActionBtn');
+  if (btn) { btn.disabled = false; btn.style.opacity = ''; }
+  const wrap = document.getElementById('confirmInputWrap');
+  if (wrap) wrap.style.display = 'none';
 }
 
 // ===================== DEBTS =====================
@@ -10764,11 +10860,11 @@ function deleteEditRemunPayment() {
 // ===================== QUICK ENTRY =====================
 function openQuickEntry() {
   qeType = 'income';
-  qePerson = 'mario';
+  qePerson = isProfileActive('mario') ? 'mario' : 'miri';
   document.getElementById('qe-income').className = 'op-type-btn active-income';
   document.getElementById('qe-expense').className = 'op-type-btn';
-  document.getElementById('qe-mario').className = 'person-btn active-mario';
-  document.getElementById('qe-miri').className = 'person-btn';
+  document.getElementById('qe-mario').className = 'person-btn' + (qePerson === 'mario' ? ' active-mario' : '');
+  document.getElementById('qe-miri').className  = 'person-btn' + (qePerson === 'miri'  ? ' active-miri'  : '');
   document.getElementById('qe-desc').value = '';
   document.getElementById('qe-amount').value = '';
   document.getElementById('qe-date').value = new Date().toISOString().split('T')[0];
@@ -12440,7 +12536,7 @@ function renderInvFilters() {
     { key: 'mario',  label: getName('mario') },
     { key: 'miri',   label: getName('miri') },
     { key: 'common', label: 'Común' }
-  ];
+  ].filter(p => p.key === 'common' || isProfileActive(p.key));
   personsEl.innerHTML = persons.map(p => `
     <button class="inv-filter-chip ${p.key} ${invFilterPersons.has(p.key) ? 'on' : ''}" onclick="toggleInvFilterPerson('${p.key}')">${p.label}</button>
   `).join('');
@@ -12493,7 +12589,7 @@ function updatePdOwnerBadge(inv) {
 function cyclePositionOwner() {
   const inv = getPositionById(currentPositionId);
   if (!inv) return;
-  const order = ['mario', 'miri', 'common'];
+  const order = ['mario', 'miri', 'common'].filter(k => k === 'common' || isProfileActive(k));
   const next  = order[(order.indexOf(getInvestmentOwner(inv)) + 1) % order.length];
   inv.owner = next;
   saveState();
@@ -13801,11 +13897,12 @@ function applyProfileVisibility() {
     navSettings.style.display = '';
   }
 
-  // If current section belongs to deleted profile, redirect
-  const currentSection = document.querySelector('.app-section.active')?.id;
-  if (currentSection === 'section-mario' && !marioActive) {
+  // If current section belongs to a deleted profile, redirect.
+  // (Uses the global `currentSection`; the old code looked for '.app-section.active', which doesn't exist,
+  // so after deleting Mario the app kept opening on his empty page.)
+  if (currentSection === 'mario' && !marioActive) {
     switchSection(miriActive ? 'miri' : 'invest', null, miriActive ? 'nav-miri' : 'nav-invest');
-  } else if (currentSection === 'section-miri' && !miriActive) {
+  } else if (currentSection === 'miri' && !miriActive) {
     switchSection(marioActive ? 'mario' : 'invest', null, marioActive ? 'nav-mario' : 'nav-invest');
   }
 
@@ -13952,9 +14049,11 @@ function saveNames() {
 
 function confirmDeleteProfile(person) {
   const name = getName(person);
+  const other = getName(person === 'mario' ? 'miri' : 'mario');
   showConfirm(
     `¿Eliminar perfil de ${name}?`,
-    `Se eliminarán todas sus cuentas, transacciones, deudas, depósitos y suscripciones. Las cuentas y suscripciones comunes pasarán al otro perfil. Esta acción no se puede deshacer.`,
+    `Se eliminarán sus cuentas, movimientos, deudas, depósitos, suscripciones, remuneraciones y objetivo, y las aportaciones periódicas cargadas a sus cuentas. ` +
+    `Las cuentas comunes y las suscripciones comunes pasarán a ${other}, y las posiciones de inversión de ${name} quedarán como «Común». Esta acción no se puede deshacer.`,
     () => confirmDeleteProfile2(person)
   );
 }
@@ -13963,41 +14062,98 @@ function confirmDeleteProfile2(person) {
   const name = getName(person);
   showConfirm(
     `Confirmación final`,
-    `Escribe el nombre "${name}" para confirmar la eliminación definitiva del perfil.`,
+    `Escribe el nombre «${name}» para confirmar la eliminación definitiva del perfil. Te recomendamos exportar antes una copia de seguridad.`,
     () => executeDeleteProfile(person),
     name
   );
 }
 
 function executeDeleteProfile(person) {
-  const other = person === 'mario' ? 'miri' : 'mario';
+  if (person !== 'mario' && person !== 'miri') return;
+  const other   = person === 'mario' ? 'miri' : 'mario';
+  const delName = getName(person);
+  if (!isProfileActive(other)) { showToast('No se puede eliminar el único perfil activo', 'error'); return; }
 
-  // Move common accounts to the surviving profile (they're already in state.accounts.common, keep them)
-  // Move common subscriptions to the surviving profile
-  const commonSubs = (state.subscriptions[person] || []).filter(s => s.isCommon);
-  commonSubs.forEach(s => { s.isCommon = false; });
-  state.subscriptions[other] = [...(state.subscriptions[other] || []), ...commonSubs];
+  // Make sure every container exists (older saves may lack some)
+  ['accounts', 'debts', 'deposits', 'subscriptions', 'remunerations', 'snapshots'].forEach(k => {
+    if (!state[k]) state[k] = {};
+    if (!Array.isArray(state[k][person])) state[k][person] = [];
+    if (!Array.isArray(state[k][other]))  state[k][other]  = [];
+  });
+  if (!Array.isArray(state.accounts.common)) state.accounts.common = [];
+  if (!Array.isArray(state.transactions))    state.transactions = [];
+  if (!Array.isArray(state.investments))     state.investments = [];
+  if (!Array.isArray(state.contributions))   state.contributions = [];
+  if (!state.goals) state.goals = { mario: null, miri: null, global: null };
+  if (!state.activeProfiles) state.activeProfiles = { mario: true, miri: true };
 
-  // Wipe deleted profile data
+  const delAccIds = new Set(state.accounts[person].map(a => a.id));
+
+  // 1. Investments: freeze the owner tag BEFORE moving accounts (owner may be inferred from the funding account).
+  //    Positions of the deleted profile become "common"; nothing is destroyed.
+  state.investments.forEach(inv => {
+    const owner = getInvestmentOwner(inv);
+    inv.owner = (owner === person) ? 'common' : owner;
+  });
+
+  // 2. Common accounts now belong 100% to the surviving profile (otherwise they'd keep counting at 50%)
+  state.accounts[other] = [...state.accounts[other], ...state.accounts.common];
+  state.accounts.common = [];
+  const liveAccIds = new Set(state.accounts[other].map(a => a.id));
+
+  // 3. Transactions: drop those on the deleted profile's accounts; keep history on accounts that survive
+  //    (including former common accounts) and re-attribute it to the surviving profile
+  state.transactions = state.transactions.filter(t => {
+    if (delAccIds.has(t.accountId)) return false;
+    if (t.person === person) {
+      if (liveAccIds.has(t.accountId)) { t.person = other; return true; }
+      return false;                       // orphan: its account no longer exists
+    }
+    return true;
+  });
+
+  // 4. Subscriptions / recurring expenses: shared ones go to the surviving profile and stop being "common".
+  //    If their charge account belonged to the deleted profile, point them at the survivor's first account
+  //    or pause them if there is none, so they never try to charge an account that no longer exists.
+  const moved = state.subscriptions[person].filter(s => s.isCommon);
+  state.subscriptions[other] = [...state.subscriptions[other], ...moved];
+  state.subscriptions[other].forEach(s => {
+    s.isCommon = false;
+    if (s.accountId && !liveAccIds.has(s.accountId)) {
+      const fallback = state.accounts[other][0];
+      if (fallback) { s.accountId = fallback.id; }
+      else { s.accountId = ''; s.active = false; }
+    }
+  });
+
+  // 5. Periodic investment contributions charged to the deleted profile's accounts are removed
+  const contribBefore = state.contributions.length;
+  state.contributions = state.contributions.filter(c => !delAccIds.has(c.accountId));
+  const contribRemoved = contribBefore - state.contributions.length;
+
+  // 6. Wipe the deleted profile's own data
   state.accounts[person]      = [];
-  state.transactions          = state.transactions.filter(t => t.person !== person);
   state.debts[person]         = [];
   state.deposits[person]      = [];
   state.subscriptions[person] = [];
   state.remunerations[person] = [];
   state.snapshots[person]     = [];
   state.goals[person]         = null;
-
-  // Mark inactive
-  if (!state.activeProfiles) state.activeProfiles = { mario: true, miri: true };
   state.activeProfiles[person] = false;
 
+  // 7. Reset any UI state that still points at the deleted profile
+  if (qePerson === person)         qePerson = other;
+  if (addAccountTarget === person) addAccountTarget = other;
+  if (detailPerson === person)     { detailPerson = null; detailAccountId = null; }
+  invFilterPersons = new Set(['mario', 'miri', 'common']);   // avoid an empty investments view if the filter was on the deleted profile
+
   saveState();
-  applyProfileVisibility();
+  closeModal('modalSettings');
+  applyProfileVisibility();   // also redirects away from the deleted profile's page
   applyNames();
   renderAll();
-  closeModal('modalSettings');
-  showToast(`Perfil de ${getName(person)} eliminado`, '');
+  renderGlobalPatrimonyChart();
+  showToast(`Perfil de ${delName} eliminado` + (contribRemoved ? ` · ${contribRemoved} aportación(es) periódica(s) retirada(s)` : ''), '');
 }
 
 // ---- Add profile ----
@@ -15053,6 +15209,7 @@ function autoSnapshot() {
   const curM  = now.getMonth();
 
   ['mario', 'miri'].forEach(person => {
+    if (!isProfileActive(person)) return;   // deleted profile: nothing to snapshot
     const snaps = state.snapshots[person];
 
     // Check last 24 months for any missing snapshots
