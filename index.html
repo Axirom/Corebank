@@ -14076,7 +14076,9 @@ function stepForPeriod(period) {
   return 'month';
 }
 
-function getPortfolioValueAt(dateStr) {
+// beforeFlows = true -> holdings just BEFORE that day's buys / sells / transfers (used by the TWR so that the
+// units already held are valued at the day's NAV, instead of subtracting the purchase price of the new units).
+function getPortfolioValueAt(dateStr, beforeFlows) {
   // Sum value of each currently active (filter+toggle) position at a given date using priceHistory
   ensureInvestments();
   return getActiveInvestments().reduce((total, inv) => {
@@ -14084,12 +14086,19 @@ function getPortfolioValueAt(dateStr) {
     const prices = (inv.priceHistory || [])
       .filter(h => h.date <= dateStr)
       .sort((a, b) => b.date.localeCompare(a.date));
-    if (!prices.length) return total;
-    const price = prices[0].price;
+    let price;
+    if (prices.length) price = prices[0].price;
+    else {
+      // No NAV recorded yet: fall back to the latest transaction price on or before that date
+      const known = (inv.movements || []).filter(m => (m.type === 'buy' || m.type === 'sell') && m.price > 0 && m.date <= dateStr)
+        .sort((a, b) => b.date.localeCompare(a.date));
+      if (!known.length) return total;
+      price = known[0].price;
+    }
 
     // Reconstruct units at that date by undoing movements that happened after dateStr
     let units = inv.units;
-    (inv.movements || []).filter(m => m.date > dateStr).forEach(m => {
+    (inv.movements || []).filter(m => beforeFlows ? m.date >= dateStr : m.date > dateStr).forEach(m => {
       if (m.type === 'sell' || m.type === 'transfer_out') units += m.units;
       if (m.type === 'buy'  || m.type === 'transfer_in')  units -= m.units;
     });
@@ -14161,8 +14170,8 @@ function calcTWR(startDate) {
     });
     const v1 = getPortfolioValueAt(t1);
 
-    // Value just before the buys/sells at t1
-    const vBeforeFlows = v1 - cf1;
+    // Value just before the buys/sells at t1: units already held, valued at t1's NAV
+    const vBeforeFlows = getPortfolioValueAt(t1, true);
     if (v0 <= 0 || vBeforeFlows < 0) continue;
 
     const r = (vBeforeFlows + div1) / v0 - 1;
